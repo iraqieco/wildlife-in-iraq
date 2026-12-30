@@ -12,11 +12,12 @@ export async function getStaticPaths() {
 
 const { item } = Astro.props;
 const iucn = getIUCNInfo(item.conservation_status);
-const ownImage = (item.image || '').trim();
-const pageTitle = `${item.name_ar || item.scientific_name} (${item.scientific_name}) | عراقي إيكو`;
+const ownImage = item.image;
+const displayTitle = item.name_ar || item.scientific_name || 'نوع أحيائي';
+const pageTitle = `${displayTitle}${item.scientific_name ? ` (${item.scientific_name})` : ''} | عراقي إيكو`;
 const pageDesc = item.description
   ? item.description.slice(0, 160)
-  : `معلومات علمية وصور وحالة الحفظ لـ ${item.name_ar || ''} (${item.scientific_name}) في العراق.`;
+  : `معلومات علمية وصور وحالة الحفظ لـ ${displayTitle} في العراق.`;
 ---
 <Layout title={pageTitle} description={pageDesc}>
   <main class="container">
@@ -25,8 +26,8 @@ const pageDesc = item.description
     <article class="detail-card">
       <div class="detail-image" id="detail-img-box">
         {ownImage
-          ? <img src={ownImage} alt={item.name_ar || item.scientific_name} />
-          : <div class="placeholder" id="img-status">جاري جلب صورة علمية مطابقة للصنف والمملكة...</div>
+          ? <img src={ownImage} alt={displayTitle} />
+          : <div class="placeholder">جاري جلب صورة علمية مطابقة للصنف والمملكة...</div>
         }
       </div>
 
@@ -34,27 +35,31 @@ const pageDesc = item.description
         {ownImage ? (
           <>
             <span>الرخصة: محفوظة | المصدر: قاعدة بيانات عراقي إيكو | المصور: عراقي إيكو</span>
-            <a href={ownImage} target="_blank" rel="noopener noreferrer" class="link-btn">رابط الصورة</a>
+            <a href={ownImage} target="_blank" rel="noopener noreferrer" class="link-btn">رابط</a>
           </>
         ) : (
-          <span>جاري التحقق من الحقوق...</span>
+          <span>{item.scientific_name ? 'جاري التحقق من الحقوق...' : 'بدون صورة'}</span>
         )}
       </div>
 
       <div class="detail-body">
-        <div class="tags">
-          {item.kingdom && <span class="tag">المملكة: {item.kingdom}</span>}
-          {item.class && <span class="tag">الصنف: {item.class}</span>}
-        </div>
+        {(item.kingdom || item.class) && (
+          <div class="tags">
+            {item.kingdom && <span class="tag">المملكة: {item.kingdom}</span>}
+            {item.class && <span class="tag">الصنف: {item.class}</span>}
+          </div>
+        )}
 
         <h1 class={`title-ar iucn-${iucn.code}`}>{item.name_ar || 'بدون اسم عربي'}</h1>
-        <p class="title-sci">{item.scientific_name}</p>
-        <span class={`status-badge bg-${iucn.code}`}>{iucn.label}</span>
+        {item.scientific_name && <p class="title-sci">{item.scientific_name}</p>}
+        {item.conservation_status && <span class={`status-badge bg-${iucn.code}`}>{iucn.label}</span>}
 
-        <div class="desc-section">
-          <h2>الوصف والمعلومات البيئية</h2>
-          <p>{item.description || 'لا يوجد وصف مسجل حالياً في قاعدة البيانات.'}</p>
-        </div>
+        {item.description && (
+          <div class="desc-section">
+            <h2>الوصف والمعلومات البيئية</h2>
+            <p>{item.description}</p>
+          </div>
+        )}
       </div>
     </article>
   </main>
@@ -74,7 +79,9 @@ const pageDesc = item.description
         if (s.includes('mammalia') || s.includes('ثدييات')) return 'mammalia';
         if (s.includes('reptilia') || s.includes('زواحف')) return 'reptilia';
         if (s.includes('amphibia') || s.includes('برمائيات')) return 'amphibia';
+        if (s.includes('actinopterygii') || s.includes('أسماك')) return 'actinopterygii';
         if (s.includes('insecta') || s.includes('حشرات')) return 'insecta';
+        if (s.includes('arachnida') || s.includes('عناكب')) return 'arachnida';
         return s.trim();
       }
       function matchTax(ek, ec, gk, gc) {
@@ -113,9 +120,25 @@ const pageDesc = item.description
               imgBox.innerHTML = `<img src="${url}" alt="${sciName}" />`;
               creditBar.innerHTML = `
                 <span>الرخصة: ${lic} | المصدر: iNaturalist (${c.rank}) | المصور: ${auth}</span>
-                <a href="${orig}" target="_blank" rel="noopener noreferrer" class="link-btn">رابط الصورة</a>
+                <a href="${orig}" target="_blank" rel="noopener noreferrer" class="link-btn">رابط</a>
               `;
               return;
+            }
+            const gr = await fetch(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(c.name)}`);
+            const gm = await gr.json();
+            if (gm?.usageKey && matchTax(kingdom, cls, gm.kingdom, gm.class)) {
+              const mr = await fetch(`https://api.gbif.org/v1/species/${gm.usageKey}/media?limit=1`);
+              const md = await mr.json();
+              const media = md.results?.[0];
+              if (media?.identifier) {
+                const orig = media.references || media.identifier;
+                imgBox.innerHTML = `<img src="${media.identifier}" alt="${sciName}" />`;
+                creditBar.innerHTML = `
+                  <span>الرخصة: ${media.license || 'CC'} | المصدر: GBIF (${c.rank}) | المصور: ${media.creator || media.publisher || 'GBIF'}</span>
+                  <a href="${orig}" target="_blank" rel="noopener noreferrer" class="link-btn">رابط</a>
+                `;
+                return;
+              }
             }
           } catch (_) {}
         }
