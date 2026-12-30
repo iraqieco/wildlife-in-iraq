@@ -1,0 +1,274 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { getAllOrganisms, getIUCNInfo } from '../lib/supabase.js';
+
+const organisms = await getAllOrganisms();
+
+const kingdomCounts = {};
+let withImgCount = 0;
+let withoutImgCount = 0;
+const classesSet = new Set();
+
+for (const item of organisms) {
+  const k = (item.kingdom || 'غير مصنف').trim();
+  kingdomCounts[k] = (kingdomCounts[k] || 0) + 1;
+  if (item.image && item.image.trim() !== '') withImgCount++;
+  else withoutImgCount++;
+  if (item.class && item.class.trim() !== '') classesSet.add(item.class.trim());
+}
+
+const sortedKingdoms = Object.entries(kingdomCounts).sort((a, b) => b[1] - a[1]);
+const sortedClasses = Array.from(classesSet).sort();
+---
+<Layout>
+  <main class="container">
+    <div class="kingdoms-grid" id="kingdoms-container">
+      <div class="filter-box active" data-kingdom="ALL">
+        <span class="title">الكل</span>
+        <span class="count">{organisms.length}</span>
+      </div>
+      {sortedKingdoms.map(([kingdom, count]) => (
+        <div class="filter-box" data-kingdom={kingdom}>
+          <span class="title">{kingdom}</span>
+          <span class="count">{count}</span>
+        </div>
+      ))}
+    </div>
+
+    <div class="image-filters">
+      <div class="filter-box" id="box-with-img">
+        <span class="title">📷 مع صور (في القاعدة)</span>
+        <span class="count">{withImgCount}</span>
+      </div>
+      <div class="filter-box" id="box-without-img">
+        <span class="title">🔍 بدون صور (في القاعدة)</span>
+        <span class="count">{withoutImgCount}</span>
+      </div>
+    </div>
+
+    <div class="search-bar-wrapper">
+      <input type="text" id="search-input" class="search-input" placeholder="ابحث بالاسم العربي أو الاسم العلمي اللاتيني..." />
+      <select id="class-select" class="class-select">
+        <option value="ALL">جميع الأصناف (Class)</option>
+        {sortedClasses.map((cls) => (
+          <option value={cls}>{cls}</option>
+        ))}
+      </select>
+      <button class="reset-btn" id="reset-btn" type="button">إعادة ضبط</button>
+    </div>
+
+    <div class="results-info">
+      <span id="results-count-text">عدد الأنواع المطابقة: {organisms.length}</span>
+      <span id="page-indicator">صفحة 1</span>
+    </div>
+
+    <div class="cards-grid" id="cards-container">
+      {organisms.slice(0, 50).map((item) => {
+        const iucn = getIUCNInfo(item.conservation_status);
+        const imgUrl = (item.image || '').trim();
+        return (
+          <article class="species-card">
+            <a href={`/species/${item.slug}`} class="card-link">
+              <div class="image-container">
+                {imgUrl
+                  ? <img src={imgUrl} alt={item.name_ar || item.scientific_name} loading="lazy" />
+                  : <div class="no-img-placeholder">اضغط لفتح البطاقة وعرض الصورة العلمية</div>
+                }
+              </div>
+              <div class="card-body">
+                <div class="taxonomy-tags">
+                  {item.kingdom && <span class="tag">{item.kingdom}</span>}
+                  {item.class && <span class="tag">{item.class}</span>}
+                </div>
+                <h2 class={`name-ar iucn-${iucn.code}`}>{item.name_ar || 'بدون اسم عربي'}</h2>
+                <div class="name-sci">{item.scientific_name || ''}</div>
+                <span class={`status-badge bg-${iucn.code}`}>{iucn.label}</span>
+                <p class="description">{item.description || 'لا يوجد وصف مسجل حالياً.'}</p>
+              </div>
+            </a>
+          </article>
+        );
+      })}
+    </div>
+
+    <div class="pagination" id="pagination-container"></div>
+  </main>
+
+  <script define:vars={{ organisms }}>
+    let selectedKingdom = 'ALL';
+    let selectedImageFilter = 'ALL';
+    let currentPage = 1;
+    const ITEMS_PER_PAGE = 50;
+    let filtered = [...organisms];
+
+    const iucnMap = {
+      EX: { code: 'EX', label: 'منقرض (EX)' },
+      EW: { code: 'EW', label: 'منقرض في البرية (EW)' },
+      CR: { code: 'CR', label: 'مهدد بالانقراض بشكل حرج (CR)' },
+      EN: { code: 'EN', label: 'مهدد بالانقراض (EN)' },
+      VU: { code: 'VU', label: 'معرض للخطر (VU)' },
+      NT: { code: 'NT', label: 'قريب من التهديد (NT)' },
+      LC: { code: 'LC', label: 'غير مهدد / أقل قلقاً (LC)' },
+      DD: { code: 'DD', label: 'نقص في البيانات (DD)' },
+      NE: { code: 'NE', label: 'غير مقيم (NE)' }
+    };
+
+    function getIUCN(raw) {
+      if (!raw) return { code: 'NE', label: 'غير محدد' };
+      const c = raw.trim().toUpperCase();
+      for (const k of Object.keys(iucnMap)) {
+        if (c === k || c.includes(k)) return iucnMap[k];
+      }
+      return { code: 'NE', label: raw };
+    }
+
+    function applyFilters() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const cls = document.getElementById('class-select').value;
+
+      filtered = organisms.filter((item) => {
+        if (selectedKingdom !== 'ALL' && (item.kingdom || 'غير مصنف').trim() !== selectedKingdom) return false;
+        const hasImg = item.image && item.image.trim() !== '';
+        if (selectedImageFilter === 'WITH' && !hasImg) return false;
+        if (selectedImageFilter === 'WITHOUT' && hasImg) return false;
+        if (cls !== 'ALL' && (item.class || '').trim() !== cls) return false;
+        if (q) {
+          const ar = (item.name_ar || '').toLowerCase();
+          const sci = (item.scientific_name || '').toLowerCase();
+          if (!ar.includes(q) && !sci.includes(q)) return false;
+        }
+        return true;
+      });
+      currentPage = 1;
+      render();
+    }
+
+    function render() {
+      const container = document.getElementById('cards-container');
+      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1;
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      document.getElementById('results-count-text').innerText = `عدد الأنواع المطابقة: ${filtered.length}`;
+      document.getElementById('page-indicator').innerText = `صفحة ${currentPage} من ${totalPages}`;
+
+      const start = (currentPage - 1) * ITEMS_PER_PAGE;
+      const slice = filtered.slice(start, start + ITEMS_PER_PAGE);
+
+      container.innerHTML = slice.map((item) => {
+        const iucn = getIUCN(item.conservation_status);
+        const img = (item.image || '').trim();
+        return `
+          <article class="species-card">
+            <a href="/species/${item.slug}" class="card-link">
+              <div class="image-container">
+                ${img
+                  ? `<img src="${img}" alt="${item.name_ar || item.scientific_name}" loading="lazy" />`
+                  : `<div class="no-img-placeholder">اضغط لفتح البطاقة وعرض الصورة العلمية</div>`
+                }
+              </div>
+              <div class="card-body">
+                <div class="taxonomy-tags">
+                  ${item.kingdom ? `<span class="tag">${item.kingdom}</span>` : ''}
+                  ${item.class ? `<span class="tag">${item.class}</span>` : ''}
+                </div>
+                <h2 class="name-ar iucn-${iucn.code}">${item.name_ar || 'بدون اسم عربي'}</h2>
+                <div class="name-sci">${item.scientific_name || ''}</div>
+                <span class="status-badge bg-${iucn.code}">${iucn.label}</span>
+                <p class="description">${item.description || 'لا يوجد وصف مسجل حالياً.'}</p>
+              </div>
+            </a>
+          </article>
+        `;
+      }).join('');
+
+      renderPagination(totalPages);
+    }
+
+    function renderPagination(totalPages) {
+      const p = document.getElementById('pagination-container');
+      p.innerHTML = '';
+      if (totalPages <= 1) return;
+      const addBtn = (txt, page, dis = false, act = false) => {
+        const b = document.createElement('button');
+        b.className = 'page-btn' + (act ? ' active' : '');
+        b.innerText = txt;
+        b.disabled = dis;
+        b.onclick = () => { currentPage = page; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+        p.appendChild(b);
+      };
+      addBtn('السابق', currentPage - 1, currentPage === 1);
+      for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+        addBtn(i, i, false, i === currentPage);
+      }
+      addBtn('التالي', currentPage + 1, currentPage === totalPages);
+    }
+
+    document.querySelectorAll('#kingdoms-container .filter-box').forEach((box) => {
+      box.onclick = () => {
+        selectedKingdom = box.dataset.kingdom;
+        document.querySelectorAll('#kingdoms-container .filter-box').forEach((b) => b.classList.toggle('active', b === box));
+        applyFilters();
+      };
+    });
+
+    document.getElementById('box-with-img').onclick = (e) => {
+      selectedImageFilter = selectedImageFilter === 'WITH' ? 'ALL' : 'WITH';
+      e.currentTarget.classList.toggle('active', selectedImageFilter === 'WITH');
+      document.getElementById('box-without-img').classList.remove('active');
+      applyFilters();
+    };
+
+    document.getElementById('box-without-img').onclick = (e) => {
+      selectedImageFilter = selectedImageFilter === 'WITHOUT' ? 'ALL' : 'WITHOUT';
+      e.currentTarget.classList.toggle('active', selectedImageFilter === 'WITHOUT');
+      document.getElementById('box-with-img').classList.remove('active');
+      applyFilters();
+    };
+
+    document.getElementById('search-input').oninput = applyFilters;
+    document.getElementById('class-select').onchange = applyFilters;
+    document.getElementById('reset-btn').onclick = () => {
+      selectedKingdom = 'ALL';
+      selectedImageFilter = 'ALL';
+      document.getElementById('search-input').value = '';
+      document.getElementById('class-select').value = 'ALL';
+      document.querySelectorAll('.filter-box').forEach((b) => b.classList.remove('active'));
+      document.querySelector('[data-kingdom="ALL"]').classList.add('active');
+      applyFilters();
+    };
+
+    renderPagination(Math.ceil(organisms.length / ITEMS_PER_PAGE) || 1);
+  </script>
+
+  <style>
+    .kingdoms-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 1.2rem; }
+    .filter-box { background: var(--card-bg); border: 2px solid var(--border-color); border-radius: 12px; padding: 1rem 0.8rem; text-align: center; cursor: pointer; transition: 0.2s; }
+    .filter-box.active { background: var(--primary-green); color: #fff; border-color: var(--primary-green); }
+    .filter-box .title { font-weight: 700; display: block; }
+    .filter-box .count { font-size: 1.3rem; font-weight: 800; color: var(--secondary-green); display: block; }
+    .filter-box.active .count { color: #a5d6a7; }
+    .image-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 auto 1.5rem; max-width: 500px; }
+    .search-bar-wrapper { background: var(--card-bg); padding: 1rem; border-radius: 14px; border: 1px solid var(--border-color); display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 1.5rem; }
+    .search-input { flex: 2; min-width: 240px; padding: 0.75rem 1rem; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 1rem; }
+    .class-select { flex: 1; min-width: 180px; padding: 0.75rem 1rem; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 1rem; background: #fff; }
+    .reset-btn { padding: 0.75rem 1.2rem; background: var(--light-green); color: var(--primary-green); border: 1px solid var(--accent-green); border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .results-info { margin-bottom: 1rem; font-weight: 600; color: var(--text-muted); display: flex; justify-content: space-between; }
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+    .species-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; transition: 0.2s; }
+    .species-card:hover { transform: translateY(-4px); box-shadow: 0 8px 20px rgba(27,94,32,0.12); }
+    .card-link { text-decoration: none; color: inherit; display: flex; flex-direction: column; height: 100%; }
+    .image-container { width: 100%; height: 210px; background: #eef3ef; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .image-container img { width: 100%; height: 100%; object-fit: cover; }
+    .no-img-placeholder { color: var(--text-muted); font-size: 0.88rem; text-align: center; padding: 1rem; }
+    .card-body { padding: 1rem; flex: 1; display: flex; flex-direction: column; }
+    .taxonomy-tags { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .tag { font-size: 0.75rem; background: var(--light-green); color: var(--primary-green); padding: 2px 8px; border-radius: 6px; font-weight: 600; }
+    .name-ar { font-size: 1.15rem; font-weight: 800; margin-bottom: 2px; }
+    .name-sci { font-size: 0.95rem; font-style: italic; color: var(--text-muted); font-family: Georgia, serif; margin-bottom: 8px; direction: ltr; text-align: right; }
+    .status-badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 8px; align-self: flex-start; }
+    .description { font-size: 0.9rem; color: #37473d; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: auto; }
+    .pagination { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 2.5rem 0 1.5rem; }
+    .page-btn { min-width: 40px; height: 40px; padding: 0 12px; border: 1.5px solid var(--border-color); background: #fff; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .page-btn.active { background: var(--primary-green); color: #fff; border-color: var(--primary-green); }
+  </style>
+</Layout>
