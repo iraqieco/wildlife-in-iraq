@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://wildlife-in-iraq.vercel.app/sitemap.xml
+Sitemap: https://wildlife-in-iraq-lxer.vercel.app/sitemap.xml
