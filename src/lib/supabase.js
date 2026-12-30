@@ -5,13 +5,18 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-export function makeSlug(sciName, index) {
-  const base = (sciName || `species-${index}`)
+function cleanText(val) {
+  if (val === null || val === undefined) return '';
+  return String(val).trim();
+}
+
+export function makeSlug(sciName, arName, index) {
+  const source = cleanText(sciName) || cleanText(arName);
+  const ascii = source
     .toLowerCase()
-    .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return base || `species-${index}`;
+  return ascii || `species-${index + 1}`;
 }
 
 export async function getAllOrganisms() {
@@ -38,14 +43,26 @@ export async function getAllOrganisms() {
   }
 
   const usedSlugs = new Set();
-  return allData.map((item, idx) => {
-    let slug = makeSlug(item.scientific_name, idx);
-    if (usedSlugs.has(slug)) {
-      slug = `${slug}-${idx}`;
-    }
-    usedSlugs.add(slug);
-    return { ...item, slug };
-  });
+
+  return allData
+    .map((row) => ({
+      name_ar: cleanText(row.name_ar),
+      scientific_name: cleanText(row.scientific_name),
+      kingdom: cleanText(row.kingdom),
+      class: cleanText(row.class),
+      conservation_status: cleanText(row.conservation_status),
+      description: cleanText(row.description),
+      image: cleanText(row.image)
+    }))
+    .filter((item) => item.name_ar || item.scientific_name)
+    .map((item, idx) => {
+      let slug = makeSlug(item.scientific_name, item.name_ar, idx);
+      if (usedSlugs.has(slug)) {
+        slug = `${slug}-${idx + 1}`;
+      }
+      usedSlugs.add(slug);
+      return { ...item, slug };
+    });
 }
 
 export function getIUCNInfo(rawStatus) {
@@ -60,8 +77,8 @@ export function getIUCNInfo(rawStatus) {
     DD: { code: 'DD', label: 'نقص في البيانات (DD)' },
     NE: { code: 'NE', label: 'غير مقيم (NE)' }
   };
-  if (!rawStatus) return { code: 'NE', label: 'غير محدد' };
-  const clean = rawStatus.trim().toUpperCase();
+  const clean = cleanText(rawStatus).toUpperCase();
+  if (!clean) return { code: 'NE', label: 'غير محدد' };
   for (const key of Object.keys(map)) {
     if (clean === key || clean.includes(key)) return map[key];
   }
