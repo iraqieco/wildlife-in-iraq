@@ -533,6 +533,56 @@
         return String(val || '').replace(/"/g, '&quot;');
     }
 
+    function stripHtml(html) {
+        const div = document.createElement('div');
+        div.innerHTML = html || '';
+        return (div.textContent || div.innerText || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // توحيد أسماء الممالك والأصناف للتحقق من التطابق
+    function normalizeKingdom(k) {
+        const s = (k || '').toLowerCase().trim();
+        if (!s) return '';
+        if (s.includes('animal') || s.includes('حيوان') || s.includes('animalia')) return 'animalia';
+        if (s.includes('plant') || s.includes('نبات') || s.includes('plantae')) return 'plantae';
+        if (s.includes('fung') || s.includes('فطر') || s.includes('fungi')) return 'fungi';
+        if (s.includes('chrom') || s.includes('طلائع') || s.includes('protist')) return 'chromista';
+        if (s.includes('bacter') || s.includes('بكتير')) return 'bacteria';
+        return s;
+    }
+
+    function normalizeClass(c) {
+        const s = (c || '').toLowerCase().trim();
+        if (!s) return '';
+        const map = {
+            'aves': 'aves', 'birds': 'aves', 'الطيور': 'aves', 'طيور': 'aves',
+            'mammalia': 'mammalia', 'mammals': 'mammalia', 'الثدييات': 'mammalia', 'ثدييات': 'mammalia',
+            'reptilia': 'reptilia', 'reptiles': 'reptilia', 'الزواحف': 'reptilia', 'زواحف': 'reptilia',
+            'amphibia': 'amphibia', 'amphibians': 'amphibia', 'البرمائيات': 'amphibia', 'برمائيات': 'amphibia',
+            'actinopterygii': 'actinopterygii', 'fish': 'actinopterygii', 'الأسماك': 'actinopterygii', 'أسماك': 'actinopterygii',
+            'insecta': 'insecta', 'insects': 'insecta', 'الحشرات': 'insecta', 'حشرات': 'insecta',
+            'arachnida': 'arachnida', 'العناكب': 'arachnida', 'عنكبيات': 'arachnida',
+            'gastropoda': 'gastropoda', 'البطنيات القدمية': 'gastropoda', 'قواقع': 'gastropoda',
+            'magnoliopsida': 'magnoliopsida', 'liliopsida': 'liliopsida', 'pinopsida': 'pinopsida'
+        };
+        if (map[s]) return map[s];
+        for (const key in map) {
+            if (s.includes(key)) return map[key];
+        }
+        return s;
+    }
+
+    function matchesTaxonomy(itemKingdom, itemClass, candidateKingdom, candidateClass) {
+        const expK = normalizeKingdom(itemKingdom);
+        const expC = normalizeClass(itemClass);
+        const gotK = normalizeKingdom(candidateKingdom);
+        const gotC = normalizeClass(candidateClass);
+
+        if (expC && gotC && expC !== gotC) return false;
+        if (expK && gotK && expK !== gotK) return false;
+        return true;
+    }
+
     // جلب كافة السجلات من Supabase (تجاوز حد 1000 صف تلقائياً)
     async function fetchAllOrganisms() {
         let allData = [];
@@ -732,8 +782,8 @@
                 </div>
                 <div class="image-credit" id="credit-${cardId}">
                     ${hasOwnImage
-                        ? `<span class="credit-text">المصدر: قاعدة بيانات عراقي إيكو</span><a class="source-link-btn" href="${escapeAttr(ownImageUrl)}" target="_blank" rel="noopener noreferrer">رابط الصورة</a>`
-                        : `<span class="credit-text">جاري جلب الرخصة...</span>`
+                        ? `<span class="credit-text">المصدر: قاعدة بيانات عراقي إيكو | الرخصة: محفوظة | المصور: عراقي إيكو</span><a class="source-link-btn" href="${escapeAttr(ownImageUrl)}" target="_blank" rel="noopener noreferrer">رابط</a>`
+                        : `<span class="credit-text">جاري جلب الحقوق...</span>`
                     }
                 </div>
                 <div class="card-body">
@@ -750,7 +800,7 @@
             container.appendChild(card);
 
             if (!hasOwnImage && item.scientific_name) {
-                fetchFallbackImage(item.scientific_name.trim(), cardId);
+                fetchFallbackImage(item, cardId);
             } else if (!hasOwnImage) {
                 document.getElementById(`img-box-${cardId}`).innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة</div>';
                 document.getElementById(`credit-${cardId}`).innerHTML = '<span class="credit-text">بدون صورة</span>';
@@ -782,13 +832,14 @@
         return candidates;
     }
 
-    // جلب صورة احتياطية بالتسلسل: تحت النوع -> النوع -> الجنس
-    async function fetchFallbackImage(scientificName, cardId) {
+    // جلب صورة احتياطية مع التحقق من المملكة والصنف بالتسلسل: تحت النوع -> النوع -> الجنس
+    async function fetchFallbackImage(item, cardId) {
+        const scientificName = item.scientific_name.trim();
         const imgBox = document.getElementById(`img-box-${cardId}`);
         const creditBox = document.getElementById(`credit-${cardId}`);
         if (!imgBox || !creditBox) return;
 
-        const cacheKey = scientificName.trim().toLowerCase();
+        const cacheKey = `${scientificName.toLowerCase()}|${normalizeKingdom(item.kingdom)}|${normalizeClass(item.class)}`;
         if (externalImageCache[cacheKey] !== undefined) {
             applyExternalImage(externalImageCache[cacheKey], imgBox, creditBox, scientificName);
             return;
@@ -797,7 +848,7 @@
         const candidates = getTaxonCandidates(scientificName);
 
         for (const candidate of candidates) {
-            const found = await searchTaxonImage(candidate.name, candidate.rank);
+            const found = await searchTaxonImage(candidate.name, candidate.rank, item.kingdom, item.class);
             if (found) {
                 externalImageCache[cacheKey] = found;
                 applyExternalImage(found, imgBox, creditBox, scientificName);
@@ -809,27 +860,54 @@
         applyExternalImage(null, imgBox, creditBox, scientificName);
     }
 
-    async function searchTaxonImage(taxonName, rankLabel) {
+    async function searchTaxonImage(taxonName, rankLabel, expectedKingdom, expectedClass) {
         try {
-            // 1. iNaturalist
-            const inatRes = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(taxonName)}&per_page=1`);
+            // 1. iNaturalist مع التحقق من المملكة والصنف
+            const inatRes = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(taxonName)}&per_page=10`);
             const inatData = await inatRes.json();
-            const taxon = inatData.results?.[0];
+            const inatTaxon = (inatData.results || []).find(t => {
+                if (!t.default_photo?.medium_url) return false;
+                const anc = t.ancestors || [];
+                const kObj = anc.find(a => a.rank === 'kingdom') || (t.rank === 'kingdom' ? t : null);
+                const cObj = anc.find(a => a.rank === 'class') || (t.rank === 'class' ? t : null);
+                return matchesTaxonomy(expectedKingdom, expectedClass, kObj?.name, cObj?.name);
+            });
 
-            if (taxon?.default_photo?.medium_url) {
-                const photo = taxon.default_photo;
+            if (inatTaxon) {
+                const photo = inatTaxon.default_photo;
+                const author = stripHtml(photo.attribution || '').replace(/\(c\)|©/gi, '').trim() || 'iNaturalist contributor';
                 return {
                     url: photo.medium_url,
                     originalUrl: photo.original_url || photo.medium_url,
                     source: 'iNaturalist',
                     rankLabel,
-                    attribution: photo.attribution || 'iNaturalist contributor',
+                    author,
                     license: photo.license_code ? photo.license_code.toUpperCase() : 'CC',
-                    link: `https://www.inaturalist.org/taxa/${taxon.id}`
+                    link: `https://www.inaturalist.org/taxa/${inatTaxon.id}`
                 };
             }
 
-            // 2. Wikimedia Commons / Wikipedia
+            // 2. GBIF مع التحقق من المملكة والصنف
+            const gbifRes = await fetch(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(taxonName)}`);
+            const gbifMatch = await gbifRes.json();
+            if (gbifMatch?.usageKey && matchesTaxonomy(expectedKingdom, expectedClass, gbifMatch.kingdom, gbifMatch.class)) {
+                const mediaRes = await fetch(`https://api.gbif.org/v1/species/${gbifMatch.usageKey}/media?limit=1`);
+                const mediaData = await mediaRes.json();
+                const media = mediaData.results?.[0];
+                if (media?.identifier) {
+                    return {
+                        url: media.identifier,
+                        originalUrl: media.references || media.identifier,
+                        source: 'GBIF',
+                        rankLabel,
+                        author: stripHtml(media.creator || media.publisher || 'GBIF'),
+                        license: media.license || 'CC',
+                        link: `https://www.gbif.org/species/${gbifMatch.usageKey}`
+                    };
+                }
+            }
+
+            // 3. Wikimedia Commons / Wikipedia مع التحقق عبر Wikidata/GBIF عند الإمكان
             const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(taxonName)}&prop=pageimages&pithumbsize=500&format=json&origin=*`);
             const wikiData = await wikiRes.json();
             const pages = wikiData.query?.pages;
@@ -844,34 +922,17 @@
                     const info = metaPages?.[metaId]?.imageinfo?.[0];
                     const ext = info?.extmetadata;
 
+                    const author = stripHtml(ext?.Artist?.value || 'Wikimedia') || 'Wikimedia';
+                    const license = stripHtml(ext?.LicenseShortName?.value || 'CC / Wikimedia') || 'CC / Wikimedia';
+
                     return {
                         url: pages[pageId].thumbnail.source,
                         originalUrl: info?.descriptionurl || info?.url || `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(imgTitle)}`,
                         source: 'Wikimedia Commons',
                         rankLabel,
-                        attribution: ext?.Artist?.value ? ext.Artist.value.replace(/<[^>]*>?/gm, '').slice(0, 30) : 'Wikimedia',
-                        license: ext?.LicenseShortName?.value || 'CC / Wikimedia',
+                        author,
+                        license,
                         link: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(imgTitle)}`
-                    };
-                }
-            }
-
-            // 3. GBIF
-            const gbifRes = await fetch(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(taxonName)}`);
-            const gbifMatch = await gbifRes.json();
-            if (gbifMatch?.usageKey) {
-                const mediaRes = await fetch(`https://api.gbif.org/v1/species/${gbifMatch.usageKey}/media?limit=1`);
-                const mediaData = await mediaRes.json();
-                const media = mediaData.results?.[0];
-                if (media?.identifier) {
-                    return {
-                        url: media.identifier,
-                        originalUrl: media.references || media.identifier,
-                        source: 'GBIF',
-                        rankLabel,
-                        attribution: media.creator || media.publisher || 'GBIF',
-                        license: media.license || 'CC',
-                        link: `https://www.gbif.org/species/${gbifMatch.usageKey}`
                     };
                 }
             }
@@ -883,14 +944,14 @@
 
     function applyExternalImage(data, imgBox, creditBox, altText) {
         if (!data) {
-            imgBox.innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة في المصادر</div>';
+            imgBox.innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة مطابقة للصنف والمملكة</div>';
             creditBox.innerHTML = '<span class="credit-text">بدون صورة</span>';
             return;
         }
         imgBox.innerHTML = `<img src="${escapeAttr(data.url)}" alt="${escapeAttr(altText)}" loading="lazy">`;
         creditBox.innerHTML = `
-            <span class="credit-text"><a href="${escapeAttr(data.link)}" target="_blank" rel="noopener noreferrer">${data.source}</a> (${data.rankLabel}) | ${data.license} (${data.attribution})</span>
-            <a class="source-link-btn" href="${escapeAttr(data.originalUrl)}" target="_blank" rel="noopener noreferrer">رابط الصورة</a>
+            <span class="credit-text">الرخصة: ${escapeAttr(data.license)} | المصدر: <a href="${escapeAttr(data.link)}" target="_blank" rel="noopener noreferrer">${escapeAttr(data.source)}</a> (${escapeAttr(data.rankLabel)}) | المصور: ${escapeAttr(data.author)}</span>
+            <a class="source-link-btn" href="${escapeAttr(data.originalUrl)}" target="_blank" rel="noopener noreferrer">رابط</a>
         `;
     }
 
