@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>عراقي إيكو | موسوعة المخلوقات الحية في العراق</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --primary-green: #1b5e20;
+            --secondary-green: #2e7d32;
+            --light-green: #e8f5e9;
+            --accent-green: #4caf50;
+            --bg-color: #f7faf8;
+            --card-bg: #ffffff;
+            --text-dark: #1c2820;
+            --text-muted: #5a6b60;
+            --border-color: #d8e6dc;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Cairo', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-dark);
+            line-height: 1.6;
+        }
+
+        /* الهيدر والشعار */
+        header {
+            background: linear-gradient(135deg, var(--primary-green), var(--secondary-green));
+            color: white;
+            text-align: center;
+            padding: 2.5rem 1rem;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            border-bottom: 4px solid var(--accent-green);
+        }
+
+        .logo-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255, 255, 255, 0.15);
+            padding: 0.4rem 1.2rem;
+            border-radius: 50px;
+            font-size: 1.8rem;
+            font-weight: 800;
+            margin-bottom: 0.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        header p {
+            font-size: 1.15rem;
+            color: #e8f5e9;
+            font-weight: 600;
+        }
+
+        .container {
+            max-width: 1300px;
+            margin: 0 auto;
+            padding: 1.5rem 1rem;
+        }
+
+        /* صناديق الممالك */
+        .kingdoms-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            margin-bottom: 1.2rem;
+        }
+
+        .filter-box {
+            background: var(--card-bg);
+            border: 2px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem 0.8rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.03);
+        }
+
+        .filter-box:hover {
+            border-color: var(--accent-green);
+            transform: translateY(-2px);
+        }
+
+        .filter-box.active {
+            background: var(--primary-green);
+            color: white;
+            border-color: var(--primary-green);
+        }
+
+        .filter-box .title {
+            font-size: 1rem;
+            font-weight: 700;
+            display: block;
+        }
+
+        .filter-box .count {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: var(--secondary-green);
+            display: block;
+            margin-top: 4px;
+        }
+
+        .filter-box.active .count {
+            color: #a5d6a7;
+        }
+
+        /* صندوقا مع صور / بدون صور */
+        .image-filters {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 1.5rem;
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* شريط البحث والتصفية بالصنف */
+        .search-bar-wrapper {
+            background: var(--card-bg);
+            padding: 1rem;
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.04);
+        }
+
+        .search-input {
+            flex: 2;
+            min-width: 240px;
+            padding: 0.75rem 1rem;
+            border: 1.5px solid var(--border-color);
+            border-radius: 10px;
+            font-size: 1rem;
+            outline: none;
+        }
+
+        .search-input:focus, .class-select:focus {
+            border-color: var(--secondary-green);
+        }
+
+        .class-select {
+            flex: 1;
+            min-width: 180px;
+            padding: 0.75rem 1rem;
+            border: 1.5px solid var(--border-color);
+            border-radius: 10px;
+            font-size: 1rem;
+            background-color: white;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .reset-btn {
+            padding: 0.75rem 1.2rem;
+            background: var(--light-green);
+            color: var(--primary-green);
+            border: 1px solid var(--accent-green);
+            border-radius: 10px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .reset-btn:hover {
+            background: var(--secondary-green);
+            color: white;
+        }
+
+        .results-info {
+            margin-bottom: 1rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* شبكة البطاقات */
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 18px;
+        }
+
+        .species-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.04);
+        }
+
+        .species-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 20px rgba(27, 94, 32, 0.12);
+        }
+
+        .image-container {
+            width: 100%;
+            height: 210px;
+            background: #eef3ef;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .image-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: opacity 0.3s;
+        }
+
+        .no-img-placeholder {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            text-align: center;
+            padding: 1rem;
+        }
+
+        .image-credit {
+            background: #f1f6f2;
+            color: #4a5c50;
+            font-size: 0.72rem;
+            padding: 4px 10px;
+            border-bottom: 1px solid var(--border-color);
+            text-align: left;
+            direction: ltr;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .image-credit a {
+            color: var(--primary-green);
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+        .card-body {
+            padding: 1rem;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .taxonomy-tags {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 6px;
+            flex-wrap: wrap;
+        }
+
+        .tag {
+            font-size: 0.75rem;
+            background: var(--light-green);
+            color: var(--primary-green);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-weight: 600;
+        }
+
+        .name-ar {
+            font-size: 1.2rem;
+            font-weight: 800;
+            margin-bottom: 2px;
+        }
+
+        .name-sci {
+            font-size: 0.95rem;
+            font-style: italic;
+            color: var(--text-muted);
+            font-family: Georgia, serif;
+            margin-bottom: 8px;
+            direction: ltr;
+            text-align: right;
+        }
+
+        .status-badge {
+            display: inline-block;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: white;
+            margin-bottom: 8px;
+            align-self: flex-start;
+        }
+
+        .description {
+            font-size: 0.9rem;
+            color: #37473d;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            margin-top: auto;
+        }
+
+        /* ألوان القائمة الحمراء IUCN */
+        .iucn-EX { color: #000000; }
+        .bg-EX { background-color: #000000; }
+
+        .iucn-EW { color: #542344; }
+        .bg-EW { background-color: #542344; }
+
+        .iucn-CR { color: #d81e05; }
+        .bg-CR { background-color: #d81e05; }
+
+        .iucn-EN { color: #fc7f3f; }
+        .bg-EN { background-color: #fc7f3f; }
+
+        .iucn-VU { color: #d4a000; } /* تم تغميق الأصفر قليلاً لوضوح القراءة على الأبيض */
+        .bg-VU { background-color: #e5b800; color: #1c2820; }
+
+        .iucn-NT { color: #8c9e00; }
+        .bg-NT { background-color: #cce226; color: #1c2820; }
+
+        .iucn-LC { color: #1b5e20; }
+        .bg-LC { background-color: #2e7d32; }
+
+        .iucn-DD { color: #6c757d; }
+        .bg-DD { background-color: #6c757d; }
+
+        .iucn-NE { color: #495057; }
+        .bg-NE { background-color: #adb5bd; color: #1c2820; }
+
+        /* أرقام التصفح Pagination */
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 2.5rem 0 1.5rem;
+        }
+
+        .page-btn {
+            min-width: 40px;
+            height: 40px;
+            padding: 0 12px;
+            border: 1.5px solid var(--border-color);
+            background: white;
+            color: var(--text-dark);
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .page-btn:hover:not(:disabled) {
+            border-color: var(--secondary-green);
+            color: var(--secondary-green);
+        }
+
+        .page-btn.active {
+            background: var(--primary-green);
+            color: white;
+            border-color: var(--primary-green);
+        }
+
+        .page-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .loader {
+            text-align: center;
+            padding: 3rem;
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--primary-green);
+        }
+
+        footer {
+            text-align: center;
+            padding: 1.5rem;
+            background: var(--primary-green);
+            color: #e8f5e9;
+            margin-top: 3rem;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo-badge">🌿 عراقي إيكو</div>
+    <p>موسوعة المخلوقات الحية في العراق</p>
+</header>
+
+<div class="container">
+    <!-- صناديق الممالك -->
+    <div class="kingdoms-grid" id="kingdoms-container">
+        <div class="filter-box active" data-kingdom="ALL" onclick="selectKingdom('ALL')">
+            <span class="title">الكل</span>
+            <span class="count" id="count-ALL">0</span>
+        </div>
+    </div>
+
+    <!-- صندوقا مع صور / بدون صور -->
+    <div class="image-filters">
+        <div class="filter-box" id="box-with-img" onclick="toggleImageFilter('WITH')">
+            <span class="title">📷 مع صور (في القاعدة)</span>
+            <span class="count" id="count-WITH">0</span>
+        </div>
+        <div class="filter-box" id="box-without-img" onclick="toggleImageFilter('WITHOUT')">
+            <span class="title">🔍 بدون صور (في القاعدة)</span>
+            <span class="count" id="count-WITHOUT">0</span>
+        </div>
+    </div>
+
+    <!-- البحث واختيار الصنف -->
+    <div class="search-bar-wrapper">
+        <input type="text" id="search-input" class="search-input" placeholder="ابحث بالاسم العربي أو الاسم العلمي اللاتيني..." oninput="applyFilters()">
+        <select id="class-select" class="class-select" onchange="applyFilters()">
+            <option value="ALL">جميع الأصناف (Class)</option>
+        </select>
+        <button class="reset-btn" onclick="resetAllFilters()">إعادة ضبط</button>
+    </div>
+
+    <div class="results-info">
+        <span id="results-count-text">جاري تحميل البيانات...</span>
+        <span id="page-indicator"></span>
+    </div>
+
+    <!-- شبكة عرض الأنواع -->
+    <div id="loader" class="loader">جاري جلب بيانات المخلوقات الحية من قاعدة البيانات...</div>
+    <div class="cards-grid" id="cards-container"></div>
+
+    <!-- أرقام التصفح -->
+    <div class="pagination" id="pagination-container"></div>
+</div>
+
+<footer>
+    عراقي إيكو (Iraqi Eco) — قاعدة بيانات التنوع الأحيائي في العراق
+</footer>
+
+<script>
+    // إعدادات الاتصال بـ Supabase
+    const SUPABASE_URL = 'https://rmqtopxawrrgntcqqnpa.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJtcXRvcHhhd3JyZ250Y3FxbnBhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI3OTIxMzQsImV4cCI6MjA5ODM2ODEzNH0.HoExHY9oNFdryWUC2u2UELLPfBNhH3P4L3zS03dvELA';
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let allOrganisms = [];
+    let filteredOrganisms = [];
+    let selectedKingdom = 'ALL';
+    let selectedImageFilter = 'ALL'; // ALL, WITH, WITHOUT
+    let currentPage = 1;
+    const ITEMS_PER_PAGE = 50;
+
+    // ذاكرة مؤقتة للصور المجلوبة من APIs الخارجية لتسريع التصفح
+    const externalImageCache = {};
+
+    // ترجمة وألوان القائمة الحمراء IUCN
+    const iucnMap = {
+        'EX': { code: 'EX', label: 'منقرض (EX)' },
+        'EXTINCT': { code: 'EX', label: 'منقرض (EX)' },
+        'EW': { code: 'EW', label: 'منقرض في البرية (EW)' },
+        'CR': { code: 'CR', label: 'مهدد بالانقراض بشكل حرج (CR)' },
+        'CRITICALLY ENDANGERED': { code: 'CR', label: 'مهدد بشكل حرج (CR)' },
+        'EN': { code: 'EN', label: 'مهدد بالانقراض (EN)' },
+        'ENDANGERED': { code: 'EN', label: 'مهدد بالانقراض (EN)' },
+        'VU': { code: 'VU', label: 'معرض للخطر (VU)' },
+        'VULNERABLE': { code: 'VU', label: 'معرض للخطر (VU)' },
+        'NT': { code: 'NT', label: 'قريب من التهديد (NT)' },
+        'NEAR THREATENED': { code: 'NT', label: 'قريب من التهديد (NT)' },
+        'LC': { code: 'LC', label: 'غير مهدد / أقل قلقاً (LC)' },
+        'LEAST CONCERN': { code: 'LC', label: 'غير مهدد (LC)' },
+        'DD': { code: 'DD', label: 'نقص في البيانات (DD)' },
+        'DATA DEFICIENT': { code: 'DD', label: 'نقص في البيانات (DD)' },
+        'NE': { code: 'NE', label: 'غير مقيم (NE)' },
+        'NOT EVALUATED': { code: 'NE', label: 'غير مقيم (NE)' }
+    };
+
+    function getIUCNInfo(rawStatus) {
+        if (!rawStatus) return { code: 'NE', label: 'غير محدد' };
+        const clean = rawStatus.trim().toUpperCase();
+        if (iucnMap[clean]) return iucnMap[clean];
+        for (const key in iucnMap) {
+            if (clean.includes(key)) return iucnMap[key];
+        }
+        return { code: 'NE', label: rawStatus };
+    }
+
+    // جلب كافة السجلات من Supabase (تجاوز حد 1000 صف تلقائياً)
+    async function fetchAllOrganisms() {
+        let allData = [];
+        let from = 0;
+        const step = 1000;
+        let hasMore = true;
+
+        try {
+            while (hasMore) {
+                const { data, error } = await supabaseClient
+                    .from('organisms')
+                    .select('name_ar, scientific_name, kingdom, class, conservation_status, description, image')
+                    .range(from, from + step - 1);
+
+                if (error) throw error;
+
+                if (data && data.length > 0) {
+                    allData = allData.concat(data);
+                    from += step;
+                    if (data.length < step) hasMore = false;
+                } else {
+                    hasMore = false;
+                }
+            }
+
+            allOrganisms = allData;
+            document.getElementById('loader').style.display = 'none';
+            buildKingdomsAndStats();
+            populateClassDropdown();
+            applyFilters();
+        } catch (err) {
+            document.getElementById('loader').innerText = 'حدث خطأ أثناء الاتصال بقاعدة البيانات: ' + err.message;
+        }
+    }
+
+    // بناء صناديق الممالك والإحصائيات
+    function buildKingdomsAndStats() {
+        const kingdomCounts = {};
+        let withImgCount = 0;
+        let withoutImgCount = 0;
+
+        allOrganisms.forEach(item => {
+            const k = (item.kingdom || 'غير مصنف').trim();
+            kingdomCounts[k] = (kingdomCounts[k] || 0) + 1;
+
+            if (item.image && item.image.trim() !== '') {
+                withImgCount++;
+            } else {
+                withoutImgCount++;
+            }
+        });
+
+        document.getElementById('count-ALL').innerText = allOrganisms.length;
+        document.getElementById('count-WITH').innerText = withImgCount;
+        document.getElementById('count-WITHOUT').innerText = withoutImgCount;
+
+        const container = document.getElementById('kingdoms-container');
+        // إبقاء صندوق "الكل" وإضافة الممالك الموجودة
+        const allBox = container.firstElementChild;
+        container.innerHTML = '';
+        container.appendChild(allBox);
+
+        Object.keys(kingdomCounts).sort((a, b) => kingdomCounts[b] - kingdomCounts[a]).forEach(kingdom => {
+            const box = document.createElement('div');
+            box.className = 'filter-box';
+            box.dataset.kingdom = kingdom;
+            box.onclick = () => selectKingdom(kingdom);
+            box.innerHTML = `
+                <span class="title">${kingdom}</span>
+                <span class="count">${kingdomCounts[kingdom]}</span>
+            `;
+            container.appendChild(box);
+        });
+    }
+
+    // تعبئة قائمة الأصناف (Class) حسب المملكة المختارة
+    function populateClassDropdown() {
+        const select = document.getElementById('class-select');
+        const currentVal = select.value;
+        const classesSet = new Set();
+
+        allOrganisms.forEach(item => {
+            if (selectedKingdom === 'ALL' || (item.kingdom || 'غير مصنف').trim() === selectedKingdom) {
+                if (item.class && item.class.trim() !== '') {
+                    classesSet.add(item.class.trim());
+                }
+            }
+        });
+
+        select.innerHTML = '<option value="ALL">جميع الأصناف (Class)</option>';
+        Array.from(classesSet).sort().forEach(cls => {
+            const opt = document.createElement('option');
+            opt.value = cls;
+            opt.textContent = cls;
+            select.appendChild(opt);
+        });
+
+        if (Array.from(classesSet).includes(currentVal)) {
+            select.value = currentVal;
+        }
+    }
+
+    function selectKingdom(kingdom) {
+        selectedKingdom = kingdom;
+        document.querySelectorAll('#kingdoms-container .filter-box').forEach(box => {
+            box.classList.toggle('active', box.dataset.kingdom === kingdom);
+        });
+        populateClassDropdown();
+        applyFilters();
+    }
+
+    function toggleImageFilter(type) {
+        if (selectedImageFilter === type) {
+            selectedImageFilter = 'ALL';
+        } else {
+            selectedImageFilter = type;
+        }
+        document.getElementById('box-with-img').classList.toggle('active', selectedImageFilter === 'WITH');
+        document.getElementById('box-without-img').classList.toggle('active', selectedImageFilter === 'WITHOUT');
+        applyFilters();
+    }
+
+    function resetAllFilters() {
+        selectedKingdom = 'ALL';
+        selectedImageFilter = 'ALL';
+        document.getElementById('search-input').value = '';
+        document.getElementById('class-select').value = 'ALL';
+        document.getElementById('box-with-img').classList.remove('active');
+        document.getElementById('box-without-img').classList.remove('active');
+        selectKingdom('ALL');
+    }
+
+    function applyFilters() {
+        const searchTerm = document.getElementById('search-input').value.trim().toLowerCase();
+        const selectedClass = document.getElementById('class-select').value;
+
+        filteredOrganisms = allOrganisms.filter(item => {
+            // فلتر المملكة
+            if (selectedKingdom !== 'ALL') {
+                const k = (item.kingdom || 'غير مصنف').trim();
+                if (k !== selectedKingdom) return false;
+            }
+
+            // فلتر الصور
+            const hasImage = item.image && item.image.trim() !== '';
+            if (selectedImageFilter === 'WITH' && !hasImage) return false;
+            if (selectedImageFilter === 'WITHOUT' && hasImage) return false;
+
+            // فلتر الصنف
+            if (selectedClass !== 'ALL') {
+                if ((item.class || '').trim() !== selectedClass) return false;
+            }
+
+            // فلتر البحث
+            if (searchTerm !== '') {
+                const ar = (item.name_ar || '').toLowerCase();
+                const sci = (item.scientific_name || '').toLowerCase();
+                if (!ar.includes(searchTerm) && !sci.includes(searchTerm)) return false;
+            }
+
+            return true;
+        });
+
+        currentPage = 1;
+        renderCurrentPage();
+    }
+
+    function renderCurrentPage() {
+        const container = document.getElementById('cards-container');
+        container.innerHTML = '';
+
+        const totalItems = filteredOrganisms.length;
+        const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE) || 1;
+        if (currentPage > totalPages) currentPage = totalPages;
+
+        const startIdx = (currentPage - 1) * ITEMS_PER_PAGE;
+        const pageItems = filteredOrganisms.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+
+        document.getElementById('results-count-text').innerText = `عدد الأنواع المطابقة: ${totalItems}`;
+        document.getElementById('page-indicator').innerText = `صفحة ${currentPage} من ${totalPages}`;
+
+        if (pageItems.length === 0) {
+            container.innerHTML = '<div class="loader">لا توجد نتائج مطابقة لخيارات البحث الحالية.</div>';
+            renderPagination(totalPages);
+            return;
+        }
+
+        pageItems.forEach((item, index) => {
+            const cardId = `card-${startIdx + index}`;
+            const iucn = getIUCNInfo(item.conservation_status);
+            const hasOwnImage = item.image && item.image.trim() !== '';
+
+            const card = document.createElement('div');
+            card.className = 'species-card';
+            card.innerHTML = `
+                <div class="image-container" id="img-box-${cardId}">
+                    ${hasOwnImage 
+                        ? `<img src="${item.image.trim()}" alt="${item.name_ar || item.scientific_name}" loading="lazy">`
+                        : `<div class="no-img-placeholder">جاري البحث عن صورة علمية...</div>`
+                    }
+                </div>
+                <div class="image-credit" id="credit-${cardId}">
+                    ${hasOwnImage ? 'المصدر: قاعدة بيانات عراقي إيكو' : 'جاري جلب الرخصة...'}
+                </div>
+                <div class="card-body">
+                    <div class="taxonomy-tags">
+                        ${item.kingdom ? `<span class="tag">${item.kingdom}</span>` : ''}
+                        ${item.class ? `<span class="tag">${item.class}</span>` : ''}
+                    </div>
+                    <div class="name-ar iucn-${iucn.code}">${item.name_ar || 'بدون اسم عربي'}</div>
+                    <div class="name-sci">${item.scientific_name || ''}</div>
+                    <span class="status-badge bg-${iucn.code}">${iucn.label}</span>
+                    <div class="description">${item.description || 'لا يوجد وصف مسجل حالياً.'}</div>
+                </div>
+            `;
+            container.appendChild(card);
+
+            // إذا لم توجد صورة في القاعدة، نبحث في iNaturalist ثم Wikimedia Commons
+            if (!hasOwnImage && item.scientific_name) {
+                fetchFallbackImage(item.scientific_name.trim(), cardId);
+            } else if (!hasOwnImage) {
+                document.getElementById(`img-box-${cardId}`).innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة</div>';
+                document.getElementById(`credit-${cardId}`).innerText = 'بدون صورة';
+            }
+        });
+
+        renderPagination(totalPages);
+    }
+
+    // جلب صورة احتياطية مع ذكر المصدر والرخصة (iNaturalist أولاً ثم Wikimedia Commons)
+    async function fetchFallbackImage(scientificName, cardId) {
+        const imgBox = document.getElementById(`img-box-${cardId}`);
+        const creditBox = document.getElementById(`credit-${cardId}`);
+        if (!imgBox || !creditBox) return;
+
+        // التحقق من الذاكرة المؤقتة
+        if (externalImageCache[scientificName] !== undefined) {
+            applyExternalImage(externalImageCache[scientificName], imgBox, creditBox, scientificName);
+            return;
+        }
+
+        try {
+            // 1. البحث في iNaturalist
+            const inatRes = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(scientificName)}&per_page=1`);
+            const inatData = await inatRes.json();
+
+            if (inatData.results && inatData.results.length > 0 && inatData.results[0].default_photo) {
+                const photo = inatData.results[0].default_photo;
+                const result = {
+                    url: photo.medium_url,
+                    source: 'iNaturalist',
+                    attribution: photo.attribution || 'iNaturalist contributor',
+                    license: photo.license_code ? photo.license_code.toUpperCase() : 'CC',
+                    link: `https://www.inaturalist.org/taxa/${inatData.results[0].id}`
+                };
+                externalImageCache[scientificName] = result;
+                applyExternalImage(result, imgBox, creditBox, scientificName);
+                return;
+            }
+
+            // 2. البحث في Wikimedia Commons / Wikipedia API كخيار ثانٍ
+            const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(scientificName)}&prop=pageimages|imageinfo&pithumbsize=500&format=json&origin=*`);
+            const wikiData = await wikiRes.json();
+            const pages = wikiData.query?.pages;
+            if (pages) {
+                const pageId = Object.keys(pages)[0];
+                if (pageId !== '-1' && pages[pageId].thumbnail) {
+                    const imgTitle = pages[pageId].pageimage;
+                    // جلب بيانات الرخصة من Commons
+                    const metaRes = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(imgTitle)}&prop=imageinfo&iiprop=extmetadata&format=json&origin=*`);
+                    const metaData = await metaRes.json();
+                    const metaPages = metaData.query?.pages;
+                    const metaId = metaPages ? Object.keys(metaPages)[0] : '-1';
+                    const ext = metaPages?.[metaId]?.imageinfo?.[0]?.extmetadata;
+
+                    const license = ext?.LicenseShortName?.value || 'CC / Wikimedia';
+                    const artist = ext?.Artist?.value ? ext.Artist.value.replace(/<[^>]*>?/gm, '').slice(0, 30) : 'Wikimedia';
+
+                    const result = {
+                        url: pages[pageId].thumbnail.source,
+                        source: 'Wikimedia Commons',
+                        attribution: artist,
+                        license: license,
+                        link: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(imgTitle)}`
+                    };
+                    externalImageCache[scientificName] = result;
+                    applyExternalImage(result, imgBox, creditBox, scientificName);
+                    return;
+                }
+            }
+
+            // إذا لم تتوفر صورة في أي مصدر
+            externalImageCache[scientificName] = null;
+            applyExternalImage(null, imgBox, creditBox, scientificName);
+
+        } catch (e) {
+            applyExternalImage(null, imgBox, creditBox, scientificName);
+        }
+    }
+
+    function applyExternalImage(data, imgBox, creditBox, altText) {
+        if (!data) {
+            imgBox.innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة في المصادر</div>';
+            creditBox.innerText = 'بدون صورة';
+            return;
+        }
+        imgBox.innerHTML = `<img src="${data.url}" alt="${altText}" loading="lazy">`;
+        creditBox.innerHTML = `<a href="${data.link}" target="_blank" rel="noopener">${data.source}</a> | ${data.license} (${data.attribution})`;
+    }
+
+    // بناء أرقام التصفح أسفل الصفحة
+    function renderPagination(totalPages) {
+        const container = document.getElementById('pagination-container');
+        container.innerHTML = '';
+        if (totalPages <= 1) return;
+
+        const createBtn = (text, page, disabled = false, active = false) => {
+            const btn = document.createElement('button');
+            btn.className = 'page-btn' + (active ? ' active' : '');
+            btn.innerText = text;
+            btn.disabled = disabled;
+            btn.onclick = () => {
+                currentPage = page;
+                renderCurrentPage();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            };
+            return btn;
+        };
+
+        container.appendChild(createBtn('السابق', currentPage - 1, currentPage === 1));
+
+        let startPage = Math.max(1, currentPage - 2);
+        let endPage = Math.min(totalPages, currentPage + 2);
+
+        if (startPage > 1) {
+            container.appendChild(createBtn('1', 1));
+            if (startPage > 2) container.appendChild(createBtn('...', startPage, true));
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            container.appendChild(createBtn(i, i, false, i === currentPage));
+        }
+
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) container.appendChild(createBtn('...', endPage, true));
+            container.appendChild(createBtn(totalPages, totalPages));
+        }
+
+        container.appendChild(createBtn('التالي', currentPage + 1, currentPage === totalPages));
+    }
+
+    // تشغيل التطبيق عند فتح الصفحة
+    fetchAllOrganisms();
+</script>
+
+</body>
+</html>
