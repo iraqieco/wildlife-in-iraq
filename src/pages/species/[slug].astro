@@ -1,0 +1,146 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getAllOrganisms, getIUCNInfo } from '../../lib/supabase.js';
+
+export async function getStaticPaths() {
+  const organisms = await getAllOrganisms();
+  return organisms.map((item) => ({
+    params: { slug: item.slug },
+    props: { item }
+  }));
+}
+
+const { item } = Astro.props;
+const iucn = getIUCNInfo(item.conservation_status);
+const ownImage = (item.image || '').trim();
+const pageTitle = `${item.name_ar || item.scientific_name} (${item.scientific_name}) | عراقي إيكو`;
+const pageDesc = item.description
+  ? item.description.slice(0, 160)
+  : `معلومات علمية وصور وحالة الحفظ لـ ${item.name_ar || ''} (${item.scientific_name}) في العراق.`;
+---
+<Layout title={pageTitle} description={pageDesc}>
+  <main class="container">
+    <a href="/" class="back-btn">← العودة إلى الموسوعة</a>
+
+    <article class="detail-card">
+      <div class="detail-image" id="detail-img-box">
+        {ownImage
+          ? <img src={ownImage} alt={item.name_ar || item.scientific_name} />
+          : <div class="placeholder" id="img-status">جاري جلب صورة علمية مطابقة للصنف والمملكة...</div>
+        }
+      </div>
+
+      <div class="credit-bar" id="detail-credit-bar">
+        {ownImage ? (
+          <>
+            <span>الرخصة: محفوظة | المصدر: قاعدة بيانات عراقي إيكو | المصور: عراقي إيكو</span>
+            <a href={ownImage} target="_blank" rel="noopener noreferrer" class="link-btn">رابط الصورة</a>
+          </>
+        ) : (
+          <span>جاري التحقق من الحقوق...</span>
+        )}
+      </div>
+
+      <div class="detail-body">
+        <div class="tags">
+          {item.kingdom && <span class="tag">المملكة: {item.kingdom}</span>}
+          {item.class && <span class="tag">الصنف: {item.class}</span>}
+        </div>
+
+        <h1 class={`title-ar iucn-${iucn.code}`}>{item.name_ar || 'بدون اسم عربي'}</h1>
+        <p class="title-sci">{item.scientific_name}</p>
+        <span class={`status-badge bg-${iucn.code}`}>{iucn.label}</span>
+
+        <div class="desc-section">
+          <h2>الوصف والمعلومات البيئية</h2>
+          <p>{item.description || 'لا يوجد وصف مسجل حالياً في قاعدة البيانات.'}</p>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  {!ownImage && item.scientific_name && (
+    <script define:vars={{ sciName: item.scientific_name, kingdom: item.kingdom, cls: item.class }}>
+      function normK(k) {
+        const s = (k || '').toLowerCase();
+        if (s.includes('animal') || s.includes('حيوان')) return 'animalia';
+        if (s.includes('plant') || s.includes('نبات')) return 'plantae';
+        if (s.includes('fung') || s.includes('فطر')) return 'fungi';
+        return s.trim();
+      }
+      function normC(c) {
+        const s = (c || '').toLowerCase();
+        if (s.includes('aves') || s.includes('طيور')) return 'aves';
+        if (s.includes('mammalia') || s.includes('ثدييات')) return 'mammalia';
+        if (s.includes('reptilia') || s.includes('زواحف')) return 'reptilia';
+        if (s.includes('amphibia') || s.includes('برمائيات')) return 'amphibia';
+        if (s.includes('insecta') || s.includes('حشرات')) return 'insecta';
+        return s.trim();
+      }
+      function matchTax(ek, ec, gk, gc) {
+        if (ec && gc && normC(ec) !== normC(gc)) return false;
+        if (ek && gk && normK(ek) !== normK(gk)) return false;
+        return true;
+      }
+      function candidates(name) {
+        const clean = name.replace(/\b(subsp\.|ssp\.|var\.|f\.|forma)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+        const p = clean.split(' ').filter(Boolean);
+        const list = [{ name: clean, rank: 'تحت النوع' }];
+        if (p.length >= 2 && `${p[0]} ${p[1]}` !== clean) list.push({ name: `${p[0]} ${p[1]}`, rank: 'النوع' });
+        if (p[0] && p[0] !== clean) list.push({ name: p[0], rank: 'الجنس' });
+        return list;
+      }
+      async function loadImg() {
+        const imgBox = document.getElementById('detail-img-box');
+        const creditBar = document.getElementById('detail-credit-bar');
+        for (const c of candidates(sciName)) {
+          try {
+            const r = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(c.name)}&per_page=10`);
+            const d = await r.json();
+            const t = (d.results || []).find((x) => {
+              if (!x.default_photo?.medium_url) return false;
+              const anc = x.ancestors || [];
+              const kObj = anc.find((a) => a.rank === 'kingdom');
+              const cObj = anc.find((a) => a.rank === 'class');
+              return matchTax(kingdom, cls, kObj?.name, cObj?.name);
+            });
+            if (t) {
+              const p = t.default_photo;
+              const url = p.large_url || p.medium_url;
+              const orig = p.original_url || url;
+              const lic = (p.license_code || 'CC').toUpperCase();
+              const auth = (p.attribution || 'iNaturalist').replace(/<[^>]*>/g, '');
+              imgBox.innerHTML = `<img src="${url}" alt="${sciName}" />`;
+              creditBar.innerHTML = `
+                <span>الرخصة: ${lic} | المصدر: iNaturalist (${c.rank}) | المصور: ${auth}</span>
+                <a href="${orig}" target="_blank" rel="noopener noreferrer" class="link-btn">رابط الصورة</a>
+              `;
+              return;
+            }
+          } catch (_) {}
+        }
+        imgBox.innerHTML = '<div class="placeholder">لا تتوفر صورة مطابقة للصنف والمملكة</div>';
+        creditBar.innerHTML = '<span>بدون صورة</span>';
+      }
+      loadImg();
+    </script>
+  )}
+
+  <style>
+    .back-btn { display: inline-block; margin-bottom: 1rem; padding: 0.5rem 1rem; background: var(--light-green); color: var(--primary-green); text-decoration: none; border-radius: 8px; font-weight: 700; border: 1px solid var(--accent-green); }
+    .detail-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; overflow: hidden; max-width: 850px; margin: 0 auto; box-shadow: 0 6px 20px rgba(0,0,0,0.06); }
+    .detail-image { width: 100%; max-height: 450px; background: #eef3ef; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .detail-image img { width: 100%; max-height: 450px; object-fit: contain; }
+    .placeholder { padding: 3rem 1rem; color: var(--text-muted); font-weight: 600; }
+    .credit-bar { background: #f1f6f2; padding: 0.75rem 1.2rem; border-bottom: 1px solid var(--border-color); font-size: 0.85rem; direction: ltr; text-align: left; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+    .link-btn { background: var(--light-green); color: var(--primary-green); border: 1px solid var(--accent-green); padding: 3px 10px; border-radius: 6px; text-decoration: none; font-weight: 700; }
+    .detail-body { padding: 1.5rem; }
+    .tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .tag { background: var(--light-green); color: var(--primary-green); padding: 3px 10px; border-radius: 6px; font-size: 0.85rem; font-weight: 700; }
+    .title-ar { font-size: 1.8rem; font-weight: 800; margin-bottom: 0.2rem; }
+    .title-sci { font-size: 1.2rem; font-style: italic; font-family: Georgia, serif; color: var(--text-muted); direction: ltr; text-align: right; margin-bottom: 0.8rem; }
+    .status-badge { display: inline-block; padding: 4px 12px; border-radius: 6px; font-weight: 700; font-size: 0.85rem; margin-bottom: 1.2rem; }
+    .desc-section h2 { font-size: 1.15rem; color: var(--primary-green); margin-bottom: 0.5rem; }
+    .desc-section p { white-space: pre-line; font-size: 1.02rem; line-height: 1.9; }
+  </style>
+</Layout>
