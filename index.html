@@ -244,19 +244,43 @@
             background: #f1f6f2;
             color: #4a5c50;
             font-size: 0.72rem;
-            padding: 4px 10px;
+            padding: 6px 10px;
             border-bottom: 1px solid var(--border-color);
-            text-align: left;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .credit-text {
             direction: ltr;
+            text-align: left;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            flex: 1;
         }
 
-        .image-credit a {
+        .image-credit a, .source-link-btn {
             color: var(--primary-green);
             text-decoration: none;
             font-weight: 700;
+        }
+
+        .source-link-btn {
+            flex-shrink: 0;
+            background: var(--light-green);
+            border: 1px solid var(--accent-green);
+            border-radius: 6px;
+            padding: 2px 8px;
+            font-size: 0.72rem;
+            white-space: nowrap;
+            transition: 0.2s;
+        }
+
+        .source-link-btn:hover {
+            background: var(--secondary-green);
+            color: #ffffff;
         }
 
         .card-body {
@@ -332,7 +356,7 @@
         .iucn-EN { color: #fc7f3f; }
         .bg-EN { background-color: #fc7f3f; }
 
-        .iucn-VU { color: #d4a000; } /* تم تغميق الأصفر قليلاً لوضوح القراءة على الأبيض */
+        .iucn-VU { color: #d4a000; }
         .bg-VU { background-color: #e5b800; color: #1c2820; }
 
         .iucn-NT { color: #8c9e00; }
@@ -505,6 +529,10 @@
         return { code: 'NE', label: rawStatus };
     }
 
+    function escapeAttr(val) {
+        return String(val || '').replace(/"/g, '&quot;');
+    }
+
     // جلب كافة السجلات من Supabase (تجاوز حد 1000 صف تلقائياً)
     async function fetchAllOrganisms() {
         let allData = [];
@@ -562,7 +590,6 @@
         document.getElementById('count-WITHOUT').innerText = withoutImgCount;
 
         const container = document.getElementById('kingdoms-container');
-        // إبقاء صندوق "الكل" وإضافة الممالك الموجودة
         const allBox = container.firstElementChild;
         container.innerHTML = '';
         container.appendChild(allBox);
@@ -642,23 +669,19 @@
         const selectedClass = document.getElementById('class-select').value;
 
         filteredOrganisms = allOrganisms.filter(item => {
-            // فلتر المملكة
             if (selectedKingdom !== 'ALL') {
                 const k = (item.kingdom || 'غير مصنف').trim();
                 if (k !== selectedKingdom) return false;
             }
 
-            // فلتر الصور
             const hasImage = item.image && item.image.trim() !== '';
             if (selectedImageFilter === 'WITH' && !hasImage) return false;
             if (selectedImageFilter === 'WITHOUT' && hasImage) return false;
 
-            // فلتر الصنف
             if (selectedClass !== 'ALL') {
                 if ((item.class || '').trim() !== selectedClass) return false;
             }
 
-            // فلتر البحث
             if (searchTerm !== '') {
                 const ar = (item.name_ar || '').toLowerCase();
                 const sci = (item.scientific_name || '').toLowerCase();
@@ -695,19 +718,23 @@
         pageItems.forEach((item, index) => {
             const cardId = `card-${startIdx + index}`;
             const iucn = getIUCNInfo(item.conservation_status);
-            const hasOwnImage = item.image && item.image.trim() !== '';
+            const ownImageUrl = (item.image || '').trim();
+            const hasOwnImage = ownImageUrl !== '';
 
             const card = document.createElement('div');
             card.className = 'species-card';
             card.innerHTML = `
                 <div class="image-container" id="img-box-${cardId}">
-                    ${hasOwnImage 
-                        ? `<img src="${item.image.trim()}" alt="${item.name_ar || item.scientific_name}" loading="lazy">`
+                    ${hasOwnImage
+                        ? `<img src="${escapeAttr(ownImageUrl)}" alt="${escapeAttr(item.name_ar || item.scientific_name)}" loading="lazy">`
                         : `<div class="no-img-placeholder">جاري البحث عن صورة علمية...</div>`
                     }
                 </div>
                 <div class="image-credit" id="credit-${cardId}">
-                    ${hasOwnImage ? 'المصدر: قاعدة بيانات عراقي إيكو' : 'جاري جلب الرخصة...'}
+                    ${hasOwnImage
+                        ? `<span class="credit-text">المصدر: قاعدة بيانات عراقي إيكو</span><a class="source-link-btn" href="${escapeAttr(ownImageUrl)}" target="_blank" rel="noopener noreferrer">رابط الصورة</a>`
+                        : `<span class="credit-text">جاري جلب الرخصة...</span>`
+                    }
                 </div>
                 <div class="card-body">
                     <div class="taxonomy-tags">
@@ -722,97 +749,149 @@
             `;
             container.appendChild(card);
 
-            // إذا لم توجد صورة في القاعدة، نبحث في iNaturalist ثم Wikimedia Commons
             if (!hasOwnImage && item.scientific_name) {
                 fetchFallbackImage(item.scientific_name.trim(), cardId);
             } else if (!hasOwnImage) {
                 document.getElementById(`img-box-${cardId}`).innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة</div>';
-                document.getElementById(`credit-${cardId}`).innerText = 'بدون صورة';
+                document.getElementById(`credit-${cardId}`).innerHTML = '<span class="credit-text">بدون صورة</span>';
             }
         });
 
         renderPagination(totalPages);
     }
 
-    // جلب صورة احتياطية مع ذكر المصدر والرخصة (iNaturalist أولاً ثم Wikimedia Commons)
+    // استخراج مرشحات البحث بالتسلسل: تحت النوع -> النوع -> الجنس
+    function getTaxonCandidates(scientificName) {
+        const clean = (scientificName || '')
+            .replace(/\b(subsp\.|ssp\.|var\.|f\.|forma)\b/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const parts = clean.split(' ').filter(Boolean);
+        const genus = parts[0] || '';
+        const species = parts.length >= 2 ? `${parts[0]} ${parts[1]}` : '';
+
+        const candidates = [];
+        if (clean) candidates.push({ name: clean, rank: 'تحت النوع' });
+        if (species && species.toLowerCase() !== clean.toLowerCase()) {
+            candidates.push({ name: species, rank: 'النوع' });
+        }
+        if (genus && genus.toLowerCase() !== species.toLowerCase() && genus.toLowerCase() !== clean.toLowerCase()) {
+            candidates.push({ name: genus, rank: 'الجنس' });
+        }
+        return candidates;
+    }
+
+    // جلب صورة احتياطية بالتسلسل: تحت النوع -> النوع -> الجنس
     async function fetchFallbackImage(scientificName, cardId) {
         const imgBox = document.getElementById(`img-box-${cardId}`);
         const creditBox = document.getElementById(`credit-${cardId}`);
         if (!imgBox || !creditBox) return;
 
-        // التحقق من الذاكرة المؤقتة
-        if (externalImageCache[scientificName] !== undefined) {
-            applyExternalImage(externalImageCache[scientificName], imgBox, creditBox, scientificName);
+        const cacheKey = scientificName.trim().toLowerCase();
+        if (externalImageCache[cacheKey] !== undefined) {
+            applyExternalImage(externalImageCache[cacheKey], imgBox, creditBox, scientificName);
             return;
         }
 
-        try {
-            // 1. البحث في iNaturalist
-            const inatRes = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(scientificName)}&per_page=1`);
-            const inatData = await inatRes.json();
+        const candidates = getTaxonCandidates(scientificName);
 
-            if (inatData.results && inatData.results.length > 0 && inatData.results[0].default_photo) {
-                const photo = inatData.results[0].default_photo;
-                const result = {
-                    url: photo.medium_url,
-                    source: 'iNaturalist',
-                    attribution: photo.attribution || 'iNaturalist contributor',
-                    license: photo.license_code ? photo.license_code.toUpperCase() : 'CC',
-                    link: `https://www.inaturalist.org/taxa/${inatData.results[0].id}`
-                };
-                externalImageCache[scientificName] = result;
-                applyExternalImage(result, imgBox, creditBox, scientificName);
+        for (const candidate of candidates) {
+            const found = await searchTaxonImage(candidate.name, candidate.rank);
+            if (found) {
+                externalImageCache[cacheKey] = found;
+                applyExternalImage(found, imgBox, creditBox, scientificName);
                 return;
             }
+        }
 
-            // 2. البحث في Wikimedia Commons / Wikipedia API كخيار ثانٍ
-            const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(scientificName)}&prop=pageimages|imageinfo&pithumbsize=500&format=json&origin=*`);
+        externalImageCache[cacheKey] = null;
+        applyExternalImage(null, imgBox, creditBox, scientificName);
+    }
+
+    async function searchTaxonImage(taxonName, rankLabel) {
+        try {
+            // 1. iNaturalist
+            const inatRes = await fetch(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(taxonName)}&per_page=1`);
+            const inatData = await inatRes.json();
+            const taxon = inatData.results?.[0];
+
+            if (taxon?.default_photo?.medium_url) {
+                const photo = taxon.default_photo;
+                return {
+                    url: photo.medium_url,
+                    originalUrl: photo.original_url || photo.medium_url,
+                    source: 'iNaturalist',
+                    rankLabel,
+                    attribution: photo.attribution || 'iNaturalist contributor',
+                    license: photo.license_code ? photo.license_code.toUpperCase() : 'CC',
+                    link: `https://www.inaturalist.org/taxa/${taxon.id}`
+                };
+            }
+
+            // 2. Wikimedia Commons / Wikipedia
+            const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(taxonName)}&prop=pageimages&pithumbsize=500&format=json&origin=*`);
             const wikiData = await wikiRes.json();
             const pages = wikiData.query?.pages;
             if (pages) {
                 const pageId = Object.keys(pages)[0];
-                if (pageId !== '-1' && pages[pageId].thumbnail) {
+                if (pageId !== '-1' && pages[pageId].thumbnail && pages[pageId].pageimage) {
                     const imgTitle = pages[pageId].pageimage;
-                    // جلب بيانات الرخصة من Commons
-                    const metaRes = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(imgTitle)}&prop=imageinfo&iiprop=extmetadata&format=json&origin=*`);
+                    const metaRes = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(imgTitle)}&prop=imageinfo&iiprop=extmetadata|url&format=json&origin=*`);
                     const metaData = await metaRes.json();
                     const metaPages = metaData.query?.pages;
                     const metaId = metaPages ? Object.keys(metaPages)[0] : '-1';
-                    const ext = metaPages?.[metaId]?.imageinfo?.[0]?.extmetadata;
+                    const info = metaPages?.[metaId]?.imageinfo?.[0];
+                    const ext = info?.extmetadata;
 
-                    const license = ext?.LicenseShortName?.value || 'CC / Wikimedia';
-                    const artist = ext?.Artist?.value ? ext.Artist.value.replace(/<[^>]*>?/gm, '').slice(0, 30) : 'Wikimedia';
-
-                    const result = {
+                    return {
                         url: pages[pageId].thumbnail.source,
+                        originalUrl: info?.descriptionurl || info?.url || `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(imgTitle)}`,
                         source: 'Wikimedia Commons',
-                        attribution: artist,
-                        license: license,
+                        rankLabel,
+                        attribution: ext?.Artist?.value ? ext.Artist.value.replace(/<[^>]*>?/gm, '').slice(0, 30) : 'Wikimedia',
+                        license: ext?.LicenseShortName?.value || 'CC / Wikimedia',
                         link: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(imgTitle)}`
                     };
-                    externalImageCache[scientificName] = result;
-                    applyExternalImage(result, imgBox, creditBox, scientificName);
-                    return;
                 }
             }
 
-            // إذا لم تتوفر صورة في أي مصدر
-            externalImageCache[scientificName] = null;
-            applyExternalImage(null, imgBox, creditBox, scientificName);
-
-        } catch (e) {
-            applyExternalImage(null, imgBox, creditBox, scientificName);
+            // 3. GBIF
+            const gbifRes = await fetch(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(taxonName)}`);
+            const gbifMatch = await gbifRes.json();
+            if (gbifMatch?.usageKey) {
+                const mediaRes = await fetch(`https://api.gbif.org/v1/species/${gbifMatch.usageKey}/media?limit=1`);
+                const mediaData = await mediaRes.json();
+                const media = mediaData.results?.[0];
+                if (media?.identifier) {
+                    return {
+                        url: media.identifier,
+                        originalUrl: media.references || media.identifier,
+                        source: 'GBIF',
+                        rankLabel,
+                        attribution: media.creator || media.publisher || 'GBIF',
+                        license: media.license || 'CC',
+                        link: `https://www.gbif.org/species/${gbifMatch.usageKey}`
+                    };
+                }
+            }
+        } catch (_) {
+            return null;
         }
+        return null;
     }
 
     function applyExternalImage(data, imgBox, creditBox, altText) {
         if (!data) {
             imgBox.innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة في المصادر</div>';
-            creditBox.innerText = 'بدون صورة';
+            creditBox.innerHTML = '<span class="credit-text">بدون صورة</span>';
             return;
         }
-        imgBox.innerHTML = `<img src="${data.url}" alt="${altText}" loading="lazy">`;
-        creditBox.innerHTML = `<a href="${data.link}" target="_blank" rel="noopener">${data.source}</a> | ${data.license} (${data.attribution})`;
+        imgBox.innerHTML = `<img src="${escapeAttr(data.url)}" alt="${escapeAttr(altText)}" loading="lazy">`;
+        creditBox.innerHTML = `
+            <span class="credit-text"><a href="${escapeAttr(data.link)}" target="_blank" rel="noopener noreferrer">${data.source}</a> (${data.rankLabel}) | ${data.license} (${data.attribution})</span>
+            <a class="source-link-btn" href="${escapeAttr(data.originalUrl)}" target="_blank" rel="noopener noreferrer">رابط الصورة</a>
+        `;
     }
 
     // بناء أرقام التصفح أسفل الصفحة
