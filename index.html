@@ -206,6 +206,7 @@
             overflow: hidden;
             display: flex;
             flex-direction: column;
+            cursor: pointer;
             transition: transform 0.2s, box-shadow 0.2s;
             box-shadow: 0 3px 8px rgba(0,0,0,0.04);
         }
@@ -247,17 +248,17 @@
             padding: 6px 10px;
             border-bottom: 1px solid var(--border-color);
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
             gap: 8px;
+            line-height: 1.45;
         }
 
         .credit-text {
             direction: ltr;
             text-align: left;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
             flex: 1;
         }
 
@@ -341,6 +342,97 @@
             -webkit-box-orient: vertical;
             overflow: hidden;
             margin-top: auto;
+        }
+
+        /* نافذة فتح البطاقة */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 28, 20, 0.72);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            z-index: 999;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-card {
+            background: var(--card-bg);
+            width: 100%;
+            max-width: 720px;
+            max-height: 90vh;
+            overflow-y: auto;
+            border-radius: 16px;
+            border: 2px solid var(--border-color);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+            position: relative;
+        }
+
+        .modal-close {
+            position: sticky;
+            top: 12px;
+            float: left;
+            margin: 12px;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.95);
+            color: var(--text-dark);
+            font-size: 1.2rem;
+            font-weight: 800;
+            cursor: pointer;
+            z-index: 2;
+        }
+
+        .modal-image-box {
+            width: 100%;
+            max-height: 380px;
+            background: #eef3ef;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .modal-image-box img {
+            width: 100%;
+            max-height: 380px;
+            object-fit: contain;
+        }
+
+        .modal-body {
+            padding: 1.25rem 1.5rem 1.6rem;
+        }
+
+        .modal-credit {
+            background: #f1f6f2;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1rem;
+            font-size: 0.85rem;
+            color: #37473d;
+            direction: ltr;
+            text-align: left;
+            overflow-wrap: anywhere;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .modal-desc {
+            font-size: 1rem;
+            color: var(--text-dark);
+            white-space: pre-line;
+            line-height: 1.85;
+            margin-top: 0.75rem;
         }
 
         /* ألوان القائمة الحمراء IUCN */
@@ -478,6 +570,22 @@
     <div class="pagination" id="pagination-container"></div>
 </div>
 
+<!-- نافذة تفاصيل البطاقة عند الضغط عليها -->
+<div class="modal-backdrop" id="species-modal" onclick="closeModalOnBackdrop(event)">
+    <div class="modal-card">
+        <button class="modal-close" type="button" onclick="closeSpeciesModal()" aria-label="إغلاق">✕</button>
+        <div class="modal-image-box" id="modal-image-box"></div>
+        <div class="modal-body">
+            <div class="modal-credit" id="modal-credit"></div>
+            <div class="taxonomy-tags" id="modal-tags"></div>
+            <div class="name-ar" id="modal-name-ar"></div>
+            <div class="name-sci" id="modal-name-sci"></div>
+            <span class="status-badge" id="modal-status"></span>
+            <div class="modal-desc" id="modal-desc"></div>
+        </div>
+    </div>
+</div>
+
 <footer>
     عراقي إيكو (Iraqi Eco) — قاعدة بيانات التنوع الأحيائي في العراق
 </footer>
@@ -497,6 +605,7 @@
 
     // ذاكرة مؤقتة للصور المجلوبة من APIs الخارجية لتسريع التصفح
     const externalImageCache = {};
+    const cardDetailsMap = {};
 
     // ترجمة وألوان القائمة الحمراء IUCN
     const iucnMap = {
@@ -539,7 +648,6 @@
         return (div.textContent || div.innerText || '').replace(/\s+/g, ' ').trim();
     }
 
-    // توحيد أسماء الممالك والأصناف للتحقق من التطابق
     function normalizeKingdom(k) {
         const s = (k || '').toLowerCase().trim();
         if (!s) return '';
@@ -745,6 +853,59 @@
         renderCurrentPage();
     }
 
+    function openSpeciesModal(cardId) {
+        const detail = cardDetailsMap[cardId];
+        if (!detail) return;
+
+        const { item, iucn, imageUrl, creditHtml } = detail;
+        const modal = document.getElementById('species-modal');
+        const imgBox = document.getElementById('modal-image-box');
+        const creditBox = document.getElementById('modal-credit');
+        const tagsBox = document.getElementById('modal-tags');
+        const nameAr = document.getElementById('modal-name-ar');
+        const nameSci = document.getElementById('modal-name-sci');
+        const statusEl = document.getElementById('modal-status');
+        const descEl = document.getElementById('modal-desc');
+
+        imgBox.innerHTML = imageUrl
+            ? `<img src="${escapeAttr(imageUrl)}" alt="${escapeAttr(item.name_ar || item.scientific_name)}">`
+            : `<div class="no-img-placeholder">لا تتوفر صورة مطابقة للصنف والمملكة</div>`;
+
+        creditBox.innerHTML = creditHtml || '<span class="credit-text">بدون صورة</span>';
+
+        tagsBox.innerHTML = `
+            ${item.kingdom ? `<span class="tag">${item.kingdom}</span>` : ''}
+            ${item.class ? `<span class="tag">${item.class}</span>` : ''}
+        `;
+
+        nameAr.className = `name-ar iucn-${iucn.code}`;
+        nameAr.textContent = item.name_ar || 'بدون اسم عربي';
+        nameSci.textContent = item.scientific_name || '';
+
+        statusEl.className = `status-badge bg-${iucn.code}`;
+        statusEl.textContent = iucn.label;
+
+        descEl.textContent = item.description || 'لا يوجد وصف مسجل حالياً.';
+
+        modal.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeSpeciesModal() {
+        document.getElementById('species-modal').classList.remove('open');
+        document.body.style.overflow = '';
+    }
+
+    function closeModalOnBackdrop(event) {
+        if (event.target.id === 'species-modal') {
+            closeSpeciesModal();
+        }
+    }
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeSpeciesModal();
+    });
+
     function renderCurrentPage() {
         const container = document.getElementById('cards-container');
         container.innerHTML = '';
@@ -770,9 +931,18 @@
             const iucn = getIUCNInfo(item.conservation_status);
             const ownImageUrl = (item.image || '').trim();
             const hasOwnImage = ownImageUrl !== '';
+            const ownCreditHtml = `<span class="credit-text">الرخصة: محفوظة | المصدر: قاعدة بيانات عراقي إيكو | المصور: عراقي إيكو</span><a class="source-link-btn" href="${escapeAttr(ownImageUrl)}" target="_blank" rel="noopener noreferrer">رابط</a>`;
+
+            cardDetailsMap[cardId] = {
+                item,
+                iucn,
+                imageUrl: hasOwnImage ? ownImageUrl : '',
+                creditHtml: hasOwnImage ? ownCreditHtml : '<span class="credit-text">جاري جلب الحقوق...</span>'
+            };
 
             const card = document.createElement('div');
             card.className = 'species-card';
+            card.onclick = () => openSpeciesModal(cardId);
             card.innerHTML = `
                 <div class="image-container" id="img-box-${cardId}">
                     ${hasOwnImage
@@ -780,9 +950,9 @@
                         : `<div class="no-img-placeholder">جاري البحث عن صورة علمية...</div>`
                     }
                 </div>
-                <div class="image-credit" id="credit-${cardId}">
+                <div class="image-credit" id="credit-${cardId}" onclick="event.stopPropagation()">
                     ${hasOwnImage
-                        ? `<span class="credit-text">المصدر: قاعدة بيانات عراقي إيكو | الرخصة: محفوظة | المصور: عراقي إيكو</span><a class="source-link-btn" href="${escapeAttr(ownImageUrl)}" target="_blank" rel="noopener noreferrer">رابط</a>`
+                        ? ownCreditHtml
                         : `<span class="credit-text">جاري جلب الحقوق...</span>`
                     }
                 </div>
@@ -804,6 +974,7 @@
             } else if (!hasOwnImage) {
                 document.getElementById(`img-box-${cardId}`).innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة</div>';
                 document.getElementById(`credit-${cardId}`).innerHTML = '<span class="credit-text">بدون صورة</span>';
+                cardDetailsMap[cardId].creditHtml = '<span class="credit-text">بدون صورة</span>';
             }
         });
 
@@ -841,7 +1012,7 @@
 
         const cacheKey = `${scientificName.toLowerCase()}|${normalizeKingdom(item.kingdom)}|${normalizeClass(item.class)}`;
         if (externalImageCache[cacheKey] !== undefined) {
-            applyExternalImage(externalImageCache[cacheKey], imgBox, creditBox, scientificName);
+            applyExternalImage(externalImageCache[cacheKey], imgBox, creditBox, scientificName, cardId);
             return;
         }
 
@@ -851,13 +1022,13 @@
             const found = await searchTaxonImage(candidate.name, candidate.rank, item.kingdom, item.class);
             if (found) {
                 externalImageCache[cacheKey] = found;
-                applyExternalImage(found, imgBox, creditBox, scientificName);
+                applyExternalImage(found, imgBox, creditBox, scientificName, cardId);
                 return;
             }
         }
 
         externalImageCache[cacheKey] = null;
-        applyExternalImage(null, imgBox, creditBox, scientificName);
+        applyExternalImage(null, imgBox, creditBox, scientificName, cardId);
     }
 
     async function searchTaxonImage(taxonName, rankLabel, expectedKingdom, expectedClass) {
@@ -907,7 +1078,7 @@
                 }
             }
 
-            // 3. Wikimedia Commons / Wikipedia مع التحقق عبر Wikidata/GBIF عند الإمكان
+            // 3. Wikimedia Commons / Wikipedia
             const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(taxonName)}&prop=pageimages&pithumbsize=500&format=json&origin=*`);
             const wikiData = await wikiRes.json();
             const pages = wikiData.query?.pages;
@@ -942,17 +1113,27 @@
         return null;
     }
 
-    function applyExternalImage(data, imgBox, creditBox, altText) {
+    function applyExternalImage(data, imgBox, creditBox, altText, cardId) {
         if (!data) {
             imgBox.innerHTML = '<div class="no-img-placeholder">لا تتوفر صورة مطابقة للصنف والمملكة</div>';
             creditBox.innerHTML = '<span class="credit-text">بدون صورة</span>';
+            if (cardDetailsMap[cardId]) {
+                cardDetailsMap[cardId].imageUrl = '';
+                cardDetailsMap[cardId].creditHtml = '<span class="credit-text">بدون صورة</span>';
+            }
             return;
         }
-        imgBox.innerHTML = `<img src="${escapeAttr(data.url)}" alt="${escapeAttr(altText)}" loading="lazy">`;
-        creditBox.innerHTML = `
+        const creditHtml = `
             <span class="credit-text">الرخصة: ${escapeAttr(data.license)} | المصدر: <a href="${escapeAttr(data.link)}" target="_blank" rel="noopener noreferrer">${escapeAttr(data.source)}</a> (${escapeAttr(data.rankLabel)}) | المصور: ${escapeAttr(data.author)}</span>
             <a class="source-link-btn" href="${escapeAttr(data.originalUrl)}" target="_blank" rel="noopener noreferrer">رابط</a>
         `;
+        imgBox.innerHTML = `<img src="${escapeAttr(data.url)}" alt="${escapeAttr(altText)}" loading="lazy">`;
+        creditBox.innerHTML = creditHtml;
+
+        if (cardDetailsMap[cardId]) {
+            cardDetailsMap[cardId].imageUrl = data.url;
+            cardDetailsMap[cardId].creditHtml = creditHtml;
+        }
     }
 
     // بناء أرقام التصفح أسفل الصفحة
