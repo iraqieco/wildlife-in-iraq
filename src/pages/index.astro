@@ -132,6 +132,13 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
               }
             </div>
 
+            <div class="card-credit">
+              {item.image
+                ? 'الرخصة: محفوظة | المصدر: عراقي إيكو'
+                : 'جاري التحقق من الحقوق...'
+              }
+            </div>
+
             <div class="card-body">
               {(item.kingdom || item.class) && (
                 <div class="mini-tags">
@@ -179,7 +186,7 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
       let activeImgFilter = 'all';
       let currentPage = 1;
 
-      const CACHE_PREFIX = 'iraqi_eco_img_v1:';
+      const CACHE_PREFIX = 'iraqi_eco_img_v2:';
       const MAX_CONCURRENT = 3;
       let activeRequests = 0;
       const queue = [];
@@ -257,7 +264,14 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
                 return matchTax(kingdom, cls, kObj?.name, cObj?.name);
               });
               if (match) {
-                const res = { url: match.default_photo.medium_url, alt: sciName };
+                const p = match.default_photo;
+                const lic = (p.license_code || 'CC').toUpperCase();
+                const auth = (p.attribution || 'iNaturalist').replace(/<[^>]*>/g, '').trim();
+                const res = {
+                  url: p.medium_url,
+                  alt: sciName,
+                  credit: `الرخصة: ${lic} | المصدر: iNaturalist | المصور: ${auth}`
+                };
                 writeCache(cacheKey, res);
                 return res;
               }
@@ -272,7 +286,13 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
                   const md = await mr.json();
                   const media = md.results?.[0];
                   if (media?.identifier) {
-                    const res = { url: media.identifier, alt: sciName };
+                    const lic = media.license || 'CC';
+                    const auth = media.creator || media.publisher || 'GBIF';
+                    const res = {
+                      url: media.identifier,
+                      alt: sciName,
+                      credit: `الرخصة: ${lic} | المصدر: GBIF | المصور: ${auth}`
+                    };
                     writeCache(cacheKey, res);
                     return res;
                   }
@@ -282,18 +302,22 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
           } catch (_) {}
         }
 
-        const empty = { url: '' };
+        const empty = { url: '', credit: 'بدون صورة' };
         writeCache(cacheKey, empty);
         return empty;
       }
 
       function applyImage(card, data) {
         const box = card.querySelector('.card-img');
+        const creditBox = card.querySelector('.card-credit');
         if (!box) return;
+
         if (data?.url) {
           box.innerHTML = `<img src="${data.url}" alt="${data.alt || ''}" loading="lazy" />`;
+          if (creditBox) creditBox.textContent = data.credit || '';
         } else {
-          box.innerHTML = `<span class="card-placeholder">اضغط لفتح البطاقة وعرض الصورة العلمية</span>`;
+          box.innerHTML = `<span class="card-placeholder">لا تتوفر صورة مطابقة</span>`;
+          if (creditBox) creditBox.textContent = data?.credit || 'بدون صورة';
         }
       }
 
@@ -325,7 +349,7 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
             observer.unobserve(card);
             if (card.dataset.hasOwn === '1' || card.dataset.imgLoaded === '1') continue;
             if (!card.dataset.sci) {
-              applyImage(card, { url: '' });
+              applyImage(card, { url: '', credit: 'بدون صورة' });
               continue;
             }
             queue.push(card);
@@ -454,11 +478,34 @@ const classesList = Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ar
     .controls input, .controls select, .controls button { padding: 0.65rem 0.85rem; border-radius: 8px; border: 1px solid var(--border-color); font-family: inherit; background: #fff; }
     .controls input { flex: 1 1 240px; }
     .meta-bar { display: flex; justify-content: space-between; margin-bottom: 0.8rem; font-size: 0.9rem; color: var(--text-muted); font-weight: 700; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.9rem; }
+
+    /* شبكة 3 أعمدة على الشاشات الكبيرة والمتوسطة */
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 580px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
     .species-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
-    .card-img { height: 150px; background: #eef3ef; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.card-img img { width: 100%; height: 100%; object-fit: contain; background: #eef3ef; }
+    .card-img { height: 185px; background: #eef3ef; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .card-img img { width: 100%; height: 100%; object-fit: contain; background: #eef3ef; }
     .card-placeholder { padding: 0.75rem; text-align: center; font-size: 0.82rem; color: var(--text-muted); }
+
+    /* شريط الحقوق الظاهر على البطاقة في الواجهة */
+    .card-credit {
+      background: #f1f6f2;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.35rem 0.7rem;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      direction: ltr;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+
     .card-body { padding: 0.85rem; display: flex; flex-direction: column; gap: 0.35rem; }
     .mini-tags { display: flex; gap: 0.35rem; flex-wrap: wrap; font-size: 0.75rem; }
     .mini-tags span { background: var(--light-green); color: var(--primary-green); padding: 2px 7px; border-radius: 5px; font-weight: 700; }
